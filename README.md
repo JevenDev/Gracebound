@@ -111,7 +111,7 @@ You can configure:
 - **Beam Start Distance**
   - Adds extra distance before rendering begins
 - **Grace Vertical Offset**
-  - Moves the trail origin up or down from ground level
+  - Moves the trail origin up or down from the player's chest
 - **Max Beam Distance**
   - Controls the maximum visual guidance distance
 - **Show Guidance Messages**

@@ -25,6 +25,7 @@ public final class GraceboundGuidanceVisuals {
     private static final double FIRST_PERSON_DISTANCE = 8.0D;
     private static final double FULL_REACH_DISTANCE = 16.0D;
     private static final double FULL_REACH_BLEND_DISTANCE = 6.0D;
+    private static final double CHEST_HEIGHT_RATIO = 0.66D;
     private static final Vec3 UP = new Vec3(0.0D, 1.0D, 0.0D);
     private static final RenderType GRACE_GLOW_RENDER_TYPE = RenderType.create(
             "gracebound_guidance_glow",
@@ -47,9 +48,7 @@ public final class GraceboundGuidanceVisuals {
         Optional<GuidanceTarget> lastTarget = Optional.empty();
         Optional<GuidanceTarget> pendingTarget = Optional.empty();
         float visibility;
-        boolean trailInitialized;
-        Vec3 delayedOrigin = Vec3.ZERO;
-        Vec3 delayedForward = new Vec3(0.0D, 0.0D, 1.0D);
+        Vec3 smoothedVelocity = Vec3.ZERO;
         int callAgeTicks;
     }
 
@@ -60,11 +59,16 @@ public final class GraceboundGuidanceVisuals {
         TrailState state = trailStates.computeIfAbsent(player.getUUID(), ignored -> new TrailState());
         state.callAgeTicks = 0;
         state.visibility = 0.0F;
-        state.trailInitialized = false;
     }
 
     public static void tick(Player player, Optional<GuidanceTarget> target) {
         TrailState state = trailStates.computeIfAbsent(player.getUUID(), ignored -> new TrailState());
+        Vec3 currentVelocity = player.getDeltaMovement();
+        if (currentVelocity.lengthSqr() > 16.0D) {
+            state.smoothedVelocity = Vec3.ZERO;
+        } else {
+            state.smoothedVelocity = state.smoothedVelocity.lerp(currentVelocity, 0.22D);
+        }
         if (target.isPresent()) {
             state.callAgeTicks = Math.min(10_000, state.callAgeTicks + 1);
         }
@@ -76,9 +80,6 @@ public final class GraceboundGuidanceVisuals {
                 updateVisibility(state, true);
             } else {
                 updateVisibility(state, false);
-                if (state.visibility <= 0.01F) {
-                    state.trailInitialized = false;
-                }
             }
             pruneInactiveState(player, state);
             return;
@@ -99,7 +100,6 @@ public final class GraceboundGuidanceVisuals {
                 updateVisibility(state, true);
             } else {
                 state.lastTarget = Optional.empty();
-                state.trailInitialized = false;
             }
         }
         pruneInactiveState(player, state);
@@ -177,12 +177,31 @@ public final class GraceboundGuidanceVisuals {
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 eye = player.getEyePosition(partialTick);
         Vec3 destination = Vec3.atCenterOf(target.pos().pos());
-        Vec3 direction = destination.subtract(eye);
-        if (direction.lengthSqr() < 0.0001D) {
+        Vec3 preliminaryDirection = destination.subtract(eye);
+        if (preliminaryDirection.lengthSqr() < 0.0001D) {
             return;
         }
 
+        Vec3 preliminaryForward = preliminaryDirection.normalize();
+        Vec3 chestForward = new Vec3(preliminaryForward.x, 0.0D, preliminaryForward.z);
+        if (chestForward.lengthSqr() < 0.0001D) {
+            chestForward = new Vec3(0.0D, 0.0D, 1.0D);
+        } else {
+            chestForward = chestForward.normalize();
+        }
+        Vec3 bodyPosition = player.getPosition(partialTick);
+        double chestY = bodyPosition.y + player.getBbHeight() * CHEST_HEIGHT_RATIO;
+        Vec3 origin = new Vec3(
+                bodyPosition.x,
+                chestY + GraceboundConfig.graceVerticalOffset,
+                bodyPosition.z
+        ).add(chestForward.scale(GraceboundConfig.beamOriginOffset));
+
+        Vec3 direction = destination.subtract(origin);
         double rawDistance = direction.length();
+        if (rawDistance < 0.0001D) {
+            return;
+        }
         Vec3 forward = direction.normalize();
         double maxDistance = Math.min(GraceboundConfig.maxBeamDistance, MAX_STREAM_DISTANCE);
         double distance;
@@ -211,47 +230,12 @@ public final class GraceboundGuidanceVisuals {
             right = right.normalize();
         }
         Vec3 lift = right.cross(forward).normalize();
-        Vec3 groundForward = new Vec3(forward.x, 0.0D, forward.z);
-        if (groundForward.lengthSqr() < 0.0001D) {
-            groundForward = new Vec3(0.0D, 0.0D, 1.0D);
-        } else {
-            groundForward = groundForward.normalize();
-        }
-
-        Vec3 bodyPosition = player.getPosition(partialTick);
-        Vec3 origin = new Vec3(
-                bodyPosition.x,
-                bodyPosition.y + 0.055D + GraceboundConfig.graceVerticalOffset,
-                bodyPosition.z
-        ).add(groundForward.scale(0.42D + GraceboundConfig.beamOriginOffset))
-                .add(right.scale(firstPerson ? -0.12D : 0.0D));
         Vec3 start = origin.add(forward.scale(GraceboundConfig.beamStartDistance));
-
-        if (!state.trailInitialized) {
-            state.delayedOrigin = start;
-            state.delayedForward = forward;
-            state.trailInitialized = true;
-        } else if (state.delayedOrigin.distanceToSqr(start) > 6.25D) {
-            state.delayedOrigin = start;
-            state.delayedForward = forward;
-        }
-
-        Vec3 previousDelayedOrigin = state.delayedOrigin;
-        Vec3 previousDelayedForward = state.delayedForward;
-        state.delayedOrigin = state.delayedOrigin.lerp(start, 0.08D);
-        Vec3 mixedForward = state.delayedForward.scale(0.92D).add(forward.scale(0.08D));
-        state.delayedForward = mixedForward.lengthSqr() > 0.0001D ? mixedForward.normalize() : forward;
-        Vec3 lagOffset = previousDelayedOrigin.subtract(start);
-        Vec3 lagLateral = lagOffset.subtract(forward.scale(lagOffset.dot(forward)));
-        Vec3 forwardDelta = previousDelayedForward.subtract(forward);
-        Vec3 turnLateral = forwardDelta.subtract(forward.scale(forwardDelta.dot(forward))).scale(streamLength * 0.35D);
-        Vec3 bendVector = lagLateral.add(turnLateral);
-        double baseBendStrength = Mth.clamp(
-                player.getDeltaMovement().length() * 4.0D + lagLateral.length() * 2.8D,
-                0.0D,
-                1.0D
+        Vec3 lateralVelocity = state.smoothedVelocity.subtract(
+                forward.scale(state.smoothedVelocity.dot(forward))
         );
-        double bendStrength = firstPerson ? baseBendStrength * 0.75D : baseBendStrength;
+        Vec3 bendVector = lateralVelocity.scale(-1.35D);
+        double bendStrength = Mth.clamp(lateralVelocity.length() * 3.2D, 0.0D, firstPerson ? 0.42D : 0.62D);
         double arrivalStrength = 1.0D - smoothStep(3.0D, 7.0D, rawDistance);
         double verticalCue = Mth.clamp((destination.y - start.y) / 6.0D, -1.0D, 1.0D);
         double callAge = state.callAgeTicks + partialTick;
@@ -604,28 +588,25 @@ public final class GraceboundGuidanceVisuals {
             float intensity,
             boolean firstPerson,
             Vec3 camera) {
-        Vec3 groundForward = new Vec3(forward.x, 0.0D, forward.z);
-        if (groundForward.lengthSqr() < 0.0001D) {
-            groundForward = new Vec3(0.0D, 0.0D, 1.0D);
-        } else {
-            groundForward = groundForward.normalize();
-        }
-        Vec3 groundRight = new Vec3(-groundForward.z, 0.0D, groundForward.x);
-        Vec3 originCenter = start.add(0.0D, 0.012D, 0.0D);
+        Vec3 originUp = fallbackRight.cross(forward);
+        originUp = originUp.lengthSqr() > 0.0001D ? originUp.normalize() : UP;
 
         for (int fragment = 0; fragment < 4; fragment++) {
             double angle = fragment * 2.17D + 0.4D;
-            double fragmentRadius = 0.045D + fragment * 0.018D;
-            Vec3 base = originCenter
-                    .add(groundRight.scale(Math.cos(angle) * fragmentRadius))
-                    .add(groundForward.scale(Math.sin(angle) * fragmentRadius));
-            double height = (firstPerson ? 0.08D : 0.11D) + fragment * 0.026D;
-            Vec3 top = base.add(UP.scale(height));
-            Vec3 fragmentCenter = base.lerp(top, 0.5D);
-            Vec3 side = ribbonSide(UP, fallbackRight, fragmentCenter, camera);
+            double radius = 0.025D + fragment * 0.009D;
+            Vec3 radial = fallbackRight.scale(Math.cos(angle)).add(originUp.scale(Math.sin(angle)));
+            Vec3 base = start.add(radial.scale(radius));
+            double length = (firstPerson ? 0.07D : 0.09D) + fragment * 0.018D;
+            Vec3 fragmentDirection = forward
+                    .scale(length)
+                    .add(radial.scale(0.016D + fragment * 0.004D))
+                    .add(originUp.scale(Math.sin(time * 0.055D + fragment) * 0.012D));
+            Vec3 tip = base.add(fragmentDirection);
+            Vec3 fragmentCenter = base.lerp(tip, 0.5D);
+            Vec3 side = ribbonSide(fragmentDirection.normalize(), fallbackRight, fragmentCenter, camera);
             float flicker = 0.7F + 0.3F * (float)(Math.sin(time * 0.09D + fragment * 1.83D) * 0.5D + 0.5D);
-            addRibbonQuad(consumer, matrix, base, top, side, side, 0.018F, 0.003F, 255, 164, 42, intensity * flicker * 0.12F, 0.0F);
-            addRibbonQuad(consumer, matrix, base, top, side, side, 0.0045F, 0.001F, 255, 244, 196, intensity * flicker * 0.72F, 0.0F);
+            addRibbonQuad(consumer, matrix, base, tip, side, side, 0.014F, 0.002F, 255, 164, 42, intensity * flicker * 0.12F, 0.0F);
+            addRibbonQuad(consumer, matrix, base, tip, side, side, 0.0035F, 0.0008F, 255, 244, 196, intensity * flicker * 0.72F, 0.0F);
         }
     }
 

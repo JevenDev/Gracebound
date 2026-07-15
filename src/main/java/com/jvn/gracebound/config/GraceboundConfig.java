@@ -20,7 +20,7 @@ public final class GraceboundConfig {
             .defineInRange("fadeOutTicks", 20, 0, 200);
 
     private static final ModConfigSpec.DoubleValue BEAM_ORIGIN_OFFSET = BUILDER
-            .comment("Forward offset from the player where the stream is anchored.")
+            .comment("Forward offset from the player's chest where Grace is anchored.")
             .defineInRange("beamOriginOffset", 0.0D, 0.0D, 2.0D);
 
     private static final ModConfigSpec.DoubleValue BEAM_START_DISTANCE = BUILDER
@@ -28,7 +28,7 @@ public final class GraceboundConfig {
             .defineInRange("beamStartDistance", 0.0D, 0.0D, 3.0D);
 
     private static final ModConfigSpec.DoubleValue GRACE_VERTICAL_OFFSET = BUILDER
-            .comment("Vertical offset from the ground where Grace originates.")
+            .comment("Vertical offset from the player's chest where Grace originates.")
             .defineInRange("graceVerticalOffset", 0.0D, -1.0D, 2.0D);
 
     private static final ModConfigSpec.DoubleValue MAX_BEAM_DISTANCE = BUILDER
