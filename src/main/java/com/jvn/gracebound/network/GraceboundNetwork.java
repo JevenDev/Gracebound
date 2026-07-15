@@ -1,16 +1,14 @@
 package com.jvn.gracebound.network;
 
 import com.jvn.gracebound.Gracebound;
-import com.jvn.gracebound.config.GraceboundConfig;
-import com.jvn.gracebound.config.GraceboundConfig.TrailStyle;
 import com.jvn.gracebound.guidance.GuidanceRenderState;
 import com.jvn.gracebound.guidance.RuntimeGuidanceState;
 import com.jvn.gracebound.world.GraceboundGameRules;
 import com.jvn.toucanlib.neoforge.network.ToucanNetwork;
 import com.jvn.toucanlib.util.ToucanIds;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
@@ -28,12 +26,11 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class GraceboundNetwork {
-    private static final String PROTOCOL_VERSION = "2";
+    private static final String PROTOCOL_VERSION = "3";
     private static final double ARRIVAL_RADIUS_BLOCKS = 2.5D;
     private static final double ARRIVAL_RADIUS_SQUARED = ARRIVAL_RADIUS_BLOCKS * ARRIVAL_RADIUS_BLOCKS;
     private static final ToucanIds IDS = ToucanIds.create(Gracebound.MOD_ID);
-    private static final Map<UUID, Boolean> serverHiddenPlayers = new HashMap<>();
-    private static final Map<UUID, TrailStyle> serverTrailStyles = new HashMap<>();
+    private static final Set<UUID> serverActiveCalls = new HashSet<>();
 
     private GraceboundNetwork() {
     }
@@ -45,11 +42,11 @@ public final class GraceboundNetwork {
         NeoForge.EVENT_BUS.addListener(GraceboundNetwork::onStartTracking);
     }
 
-    public static void syncLocalVisibilityToServer() {
+    public static void syncLocalCallToServer() {
         if (!GraceboundConnectionState.serverHasGracebound()) {
             return;
         }
-        PacketDistributor.sendToServer(new SetGuidanceVisibilityC2SPayload(GuidanceRenderState.isLocalVisible(), encodeTrailStyle(GraceboundConfig.trailStyle)));
+        PacketDistributor.sendToServer(new SetGraceCallC2SPayload(GuidanceRenderState.isLocalCallActive()));
     }
 
     public static void requestWipeDeathLocationOnArrival() {
@@ -61,25 +58,22 @@ public final class GraceboundNetwork {
 
     private static void onRegisterPayloadHandlers(RegisterPayloadHandlersEvent event) {
         ToucanNetwork network = ToucanNetwork.create(Gracebound.MOD_ID, PROTOCOL_VERSION, event);
-        network.playToServer(SetGuidanceVisibilityC2SPayload.TYPE, SetGuidanceVisibilityC2SPayload.STREAM_CODEC, GraceboundNetwork::handleSetVisibilityC2S);
+        network.playToServer(SetGraceCallC2SPayload.TYPE, SetGraceCallC2SPayload.STREAM_CODEC, GraceboundNetwork::handleSetGraceCallC2S);
         network.playToServer(WipeDeathLocationOnArrivalC2SPayload.TYPE, WipeDeathLocationOnArrivalC2SPayload.STREAM_CODEC, GraceboundNetwork::handleWipeDeathLocationOnArrivalC2S);
         network.playToClient(ServerHelloS2CPayload.TYPE, ServerHelloS2CPayload.STREAM_CODEC, GraceboundNetwork::handleServerHelloS2C);
-        network.playToClient(SetGuidanceVisibilityS2CPayload.TYPE, SetGuidanceVisibilityS2CPayload.STREAM_CODEC, GraceboundNetwork::handleSetVisibilityS2C);
+        network.playToClient(SetGraceCallS2CPayload.TYPE, SetGraceCallS2CPayload.STREAM_CODEC, GraceboundNetwork::handleSetGraceCallS2C);
     }
 
-    private static void handleSetVisibilityC2S(SetGuidanceVisibilityC2SPayload payload, IPayloadContext context) {
+    private static void handleSetGraceCallC2S(SetGraceCallC2SPayload payload, IPayloadContext context) {
         ToucanNetwork.withServerPlayer(context, serverPlayer -> {
-            setServerVisible(serverPlayer.getUUID(), payload.visible());
-            setServerTrailStyle(serverPlayer.getUUID(), decodeTrailStyle(payload.trailStyle()));
-            PacketDistributor.sendToAllPlayers(new SetGuidanceVisibilityS2CPayload(serverPlayer.getUUID(), payload.visible(), payload.trailStyle()));
+            setServerCallActive(serverPlayer.getUUID(), payload.active());
+            PacketDistributor.sendToAllPlayers(new SetGraceCallS2CPayload(serverPlayer.getUUID(), payload.active()));
         });
     }
 
-    private static void handleSetVisibilityS2C(SetGuidanceVisibilityS2CPayload payload, IPayloadContext context) {
-        GuidanceRenderState.setRemoteVisible(payload.playerId(), payload.visible());
-        GuidanceRenderState.setRemoteTrailStyle(payload.playerId(), decodeTrailStyle(payload.trailStyle()));
-        if (context.player().getUUID().equals(payload.playerId())) {
-            GuidanceRenderState.setLocalVisible(payload.visible());
+    private static void handleSetGraceCallS2C(SetGraceCallS2CPayload payload, IPayloadContext context) {
+        if (!context.player().getUUID().equals(payload.playerId())) {
+            GuidanceRenderState.setRemoteCallActive(payload.playerId(), payload.active());
         }
     }
 
@@ -92,7 +86,7 @@ public final class GraceboundNetwork {
                 payload.wipeDeathLocationOnArrival()
         );
         RuntimeGuidanceState.resetToDefaultMode(GraceboundServerRuntimeSettings.defaultGuidanceMode());
-        syncLocalVisibilityToServer();
+        syncLocalCallToServer();
     }
 
     private static void handleWipeDeathLocationOnArrivalC2S(WipeDeathLocationOnArrivalC2SPayload payload, IPayloadContext context) {
@@ -138,15 +132,8 @@ public final class GraceboundNetwork {
                 )
         );
 
-        for (ServerPlayer onlinePlayer : serverPlayer.server.getPlayerList().getPlayers()) {
-            PacketDistributor.sendToPlayer(
-                    serverPlayer,
-                    new SetGuidanceVisibilityS2CPayload(
-                            onlinePlayer.getUUID(),
-                            isServerVisible(onlinePlayer.getUUID()),
-                            encodeTrailStyle(serverTrailStyle(onlinePlayer.getUUID()))
-                    )
-            );
+        for (UUID activePlayerId : serverActiveCalls) {
+            PacketDistributor.sendToPlayer(serverPlayer, new SetGraceCallS2CPayload(activePlayerId, true));
         }
     }
 
@@ -159,69 +146,31 @@ public final class GraceboundNetwork {
         }
         PacketDistributor.sendToPlayer(
                 observer,
-                new SetGuidanceVisibilityS2CPayload(
-                        targetPlayer.getUUID(),
-                        isServerVisible(targetPlayer.getUUID()),
-                        encodeTrailStyle(serverTrailStyle(targetPlayer.getUUID()))
-                )
+                new SetGraceCallS2CPayload(targetPlayer.getUUID(), serverActiveCalls.contains(targetPlayer.getUUID()))
         );
     }
 
     private static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         UUID playerId = event.getEntity().getUUID();
-        Boolean wasHidden = serverHiddenPlayers.remove(playerId);
-        serverTrailStyles.remove(playerId);
-        if (Boolean.TRUE.equals(wasHidden)) {
-            PacketDistributor.sendToAllPlayers(new SetGuidanceVisibilityS2CPayload(playerId, true, encodeTrailStyle(TrailStyle.CLASSIC)));
+        if (serverActiveCalls.remove(playerId)) {
+            PacketDistributor.sendToAllPlayers(new SetGraceCallS2CPayload(playerId, false));
         }
     }
 
-    private static boolean isServerVisible(UUID playerId) {
-        return !serverHiddenPlayers.getOrDefault(playerId, false);
-    }
-
-    private static void setServerVisible(UUID playerId, boolean visible) {
-        if (visible) {
-            serverHiddenPlayers.remove(playerId);
+    private static void setServerCallActive(UUID playerId, boolean active) {
+        if (active) {
+            serverActiveCalls.add(playerId);
         } else {
-            serverHiddenPlayers.put(playerId, true);
+            serverActiveCalls.remove(playerId);
         }
     }
 
-    private static TrailStyle serverTrailStyle(UUID playerId) {
-        return serverTrailStyles.getOrDefault(playerId, TrailStyle.CLASSIC);
-    }
-
-    private static void setServerTrailStyle(UUID playerId, TrailStyle trailStyle) {
-        if (trailStyle == TrailStyle.CLASSIC) {
-            serverTrailStyles.remove(playerId);
-        } else {
-            serverTrailStyles.put(playerId, trailStyle);
-        }
-    }
-
-    private static int encodeTrailStyle(TrailStyle trailStyle) {
-        return trailStyle.ordinal();
-    }
-
-    private static TrailStyle decodeTrailStyle(int encodedTrailStyle) {
-        TrailStyle[] values = TrailStyle.values();
-        if (encodedTrailStyle < 0 || encodedTrailStyle >= values.length) {
-            return TrailStyle.CLASSIC;
-        }
-        return values[encodedTrailStyle];
-    }
-
-    public record SetGuidanceVisibilityC2SPayload(boolean visible, int trailStyle) implements CustomPacketPayload {
-        public static final Type<SetGuidanceVisibilityC2SPayload> TYPE = new Type<>(
-            IDS.id("set_guidance_visibility_c2s")
-        );
-        public static final StreamCodec<RegistryFriendlyByteBuf, SetGuidanceVisibilityC2SPayload> STREAM_CODEC = StreamCodec.composite(
+    public record SetGraceCallC2SPayload(boolean active) implements CustomPacketPayload {
+        public static final Type<SetGraceCallC2SPayload> TYPE = new Type<>(IDS.id("set_grace_call_c2s"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetGraceCallC2SPayload> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.BOOL,
-                SetGuidanceVisibilityC2SPayload::visible,
-                ByteBufCodecs.VAR_INT,
-                SetGuidanceVisibilityC2SPayload::trailStyle,
-                SetGuidanceVisibilityC2SPayload::new
+                SetGraceCallC2SPayload::active,
+                SetGraceCallC2SPayload::new
         );
 
         @Override
@@ -230,18 +179,14 @@ public final class GraceboundNetwork {
         }
     }
 
-    public record SetGuidanceVisibilityS2CPayload(UUID playerId, boolean visible, int trailStyle) implements CustomPacketPayload {
-        public static final Type<SetGuidanceVisibilityS2CPayload> TYPE = new Type<>(
-            IDS.id("set_guidance_visibility_s2c")
-        );
-        public static final StreamCodec<RegistryFriendlyByteBuf, SetGuidanceVisibilityS2CPayload> STREAM_CODEC = StreamCodec.composite(
+    public record SetGraceCallS2CPayload(UUID playerId, boolean active) implements CustomPacketPayload {
+        public static final Type<SetGraceCallS2CPayload> TYPE = new Type<>(IDS.id("set_grace_call_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SetGraceCallS2CPayload> STREAM_CODEC = StreamCodec.composite(
                 UUIDUtil.STREAM_CODEC,
-                SetGuidanceVisibilityS2CPayload::playerId,
+                SetGraceCallS2CPayload::playerId,
                 ByteBufCodecs.BOOL,
-                SetGuidanceVisibilityS2CPayload::visible,
-                ByteBufCodecs.VAR_INT,
-                SetGuidanceVisibilityS2CPayload::trailStyle,
-                SetGuidanceVisibilityS2CPayload::new
+                SetGraceCallS2CPayload::active,
+                SetGraceCallS2CPayload::new
         );
 
         @Override
@@ -256,9 +201,7 @@ public final class GraceboundNetwork {
             boolean showDeathGuidanceWithoutRecoveryCompass,
             boolean wipeDeathLocationOnArrival
     ) implements CustomPacketPayload {
-        public static final Type<ServerHelloS2CPayload> TYPE = new Type<>(
-            IDS.id("server_hello_s2c")
-        );
+        public static final Type<ServerHelloS2CPayload> TYPE = new Type<>(IDS.id("server_hello_s2c"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ServerHelloS2CPayload> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.BOOL,
                 ServerHelloS2CPayload::showOthersGuidance,
@@ -278,9 +221,7 @@ public final class GraceboundNetwork {
     }
 
     public record WipeDeathLocationOnArrivalC2SPayload() implements CustomPacketPayload {
-        public static final Type<WipeDeathLocationOnArrivalC2SPayload> TYPE = new Type<>(
-            IDS.id("wipe_death_location_on_arrival_c2s")
-        );
+        public static final Type<WipeDeathLocationOnArrivalC2SPayload> TYPE = new Type<>(IDS.id("wipe_death_location_on_arrival_c2s"));
         public static final StreamCodec<RegistryFriendlyByteBuf, WipeDeathLocationOnArrivalC2SPayload> STREAM_CODEC =
                 StreamCodec.unit(new WipeDeathLocationOnArrivalC2SPayload());
 

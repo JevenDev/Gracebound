@@ -7,6 +7,7 @@ public record GuidanceTarget(GlobalPos pos, Source source) {
         LODESTONE_COMPASS,
         RECOVERY_COMPASS,
         REGULAR_COMPASS,
-        DEATH_GUIDANCE
+        DEATH_GUIDANCE,
+        PORTAL_ROUTE
     }
 }

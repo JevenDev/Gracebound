@@ -18,57 +18,60 @@
 </div>
 <br>
 
-Gracebound adds a **guidance trail** inspired by Elden Ring's "Guidance of Grace". It helps point you back toward important locations without opening a map or cluttering your screen.
+Gracebound adds a summonable **guidance trail** inspired by Elden Ring's "Guidance of Grace". Press `G` to call a current of golden light that reveals your bearing for a few seconds, then fades back into the world.
 
-By default, Gracebound appears after death and guides you back toward your last known death location. If you hold a compass, the guidance changes based on the compass type instead.
+By default, Gracebound calls itself once after death and guides you back toward your last known death location. Holding a compass changes the destination when Grace is called.
 
 - **Death guidance** points toward your last death location `ON / configurable`
 - **Recovery compass guidance** points toward your recovery compass target (aka death location) `Configurable / not required if "Death Guidance" is ON`
 - **Regular compass guidance** points toward world spawn
-- **Lodestone compass guidance** points toward the compass’ linked lodestone 
-- **Cross-dimension protection** prevents misleading guidance when the target is in another dimension
+- **Lodestone compass guidance** points toward the compass' linked lodestone
+- **Remembered portal guidance** leads toward a known portal when the destination is in another dimension
 
-If grace cannot guide you across dimensions, the mod will let you know instead of pointing you in the wrong direction.
+Gracebound remembers genuine portal transitions during the current play session. When a destination is in another dimension, Grace leads toward the first known portal on the route and resumes guidance after you cross. If no route is known, it tells you instead of pointing in the wrong direction.
 
 ![features](https://cdn.modrinth.com/data/cached_images/ec0e4dc78ec1a652eb11b233dd2926f7461fe770.png)
 
 <div align="center">
   <img
     src="https://i.imgur.com/b7zoVjR.gif"
-    alt='emeralds being automatically stored by the pouch "auto pick-up" feature'
+    alt='Gracebound guidance example'
     width="49%"
   />
   <img
     src="https://i.imgur.com/8434y3I.gif"
-    alt='emeralds being automatically compacted by the pouch "auto compact" feature'
+    alt='Gracebound guidance example'
     width="49%"
   />
 </div>
 <br>
 
-Gracebound is designed to feel lightweight and atmospheric rather than intrusive. The trail renders as a twirling stream near the player, fading in and out smoothly as guidance becomes available or disappears.
+Gracebound is designed to feel lightweight and atmospheric rather than intrusive. Each call dramatically materializes, sends bright pulses and sparks toward the destination, then fades after four to six seconds. Near its destination, Grace curls downward into a small arrival bloom.
 
 
 Current functionality includes:
 
-- A configurable **grace guidance trail**
-- Automatic death-location guidance
+- A signature golden **grace guidance trail**
+- A dedicated **Call Grace** action
+- Automatic one-time calling after death
 - Compass-based guidance overrides
 - Support for regular, recovery, and lodestone compasses
+- Remembered cross-dimension portal routes
+- Moving pulses, sparks, summon audio, and an arrival chime
 - Fade in/out behavior
-- Adjustable beam density, origin, distance, and vertical offset
+- Adjustable call duration, pulse count, origin, distance, and vertical offset
 - Optional client-side guidance messages
 - Per-compass guidance toggles
 
 <div align="center">
   <img
     src="https://i.imgur.com/vnPzn3j.gif"
-    alt='emeralds being automatically stored by the pouch "auto pick-up" feature'
+    alt='Gracebound guidance example'
     width="49%"
   />
   <img
     src="https://i.imgur.com/QqrzDbl.gif"
-    alt='emeralds being automatically compacted by the pouch "auto compact" feature'
+    alt='Gracebound guidance example'
     width="49%"
   />
 </div>
@@ -78,21 +81,10 @@ Current functionality includes:
 
 ## Default keybinds
 
-- **Toggle Guidance Rendering** - `]`
-  - Cycles between:
-    - **On Death**
-    - **Always Active**
-    - **Off**
-
-## Guidance Modes
-
-- **On Death**
-  - Gracebound appears when death guidance is available
-  - This is the default mode
-- **Always Active**
-  - Gracebound stays active whenever a valid guidance target exists
-- **Off**
-  - Disables Gracebound rendering
+- **Call Grace** - `G`
+  - Reveals the current guidance target for a few seconds
+  - Calling it again restarts the effect
+  - Grace is also called once automatically after death by default
 
 ![configuration](https://cdn.modrinth.com/data/cached_images/a9bf17e3498b0933f2332ceeb812d0166a889f2e.png)
 
@@ -108,14 +100,18 @@ You can configure:
   - Controls how quickly the guidance appears
 - **Fade Out Ticks**
   - Controls how quickly the guidance disappears
-- **Beam Density**
-  - Controls how many wispy strands are drawn in the stream
+- **Call Duration**
+  - Controls how long each invocation remains visible, from four to six seconds
+- **Call Pulses**
+  - Chooses whether two or three bright pulses travel through each call
+- **Call After Death**
+  - Toggles the automatic one-time invocation after death
 - **Beam Origin Offset**
   - Adjusts how far forward the stream starts from the player
 - **Beam Start Distance**
   - Adds extra distance before rendering begins
-- **Beam Vertical Offset**
-  - Moves the trail origin up or down from eye level
+- **Grace Vertical Offset**
+  - Moves the trail origin up or down from ground level
 - **Max Beam Distance**
   - Controls the maximum visual guidance distance
 - **Show Guidance Messages**
@@ -156,10 +152,10 @@ If there is a specific mod you would like compatibility support for, feel free t
 
 ## Planned Features
 
-- More visual polish and customization for the guidance trail
+- More visual polish for the signature guidance trail
 - More map/minimap compatibility support for mods like Map Atlases/JourneyMap (if demand is there)
 - More optional server-side controls for pack/server owners
-- More tuning for how guidance behaves near its destination
+- Persistent per-world portal memory
 - API for adding custom destinations, entity targeting, and structure targeting. Good for mod developers/modpack creators.
 
 ![credits & license](https://cdn.modrinth.com/data/cached_images/5fd3ad80e342e6985dd6ebda1f7afd9c48749fce.png)

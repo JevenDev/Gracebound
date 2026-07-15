@@ -15,6 +15,9 @@ public final class RuntimeGuidanceState {
     private static Optional<GlobalPos> activeDeathGuidanceTarget = Optional.empty();
     private static int lastObservedPlayerEntityId = Integer.MIN_VALUE;
     private static boolean wipeDeathLocationRequestPending;
+    private static boolean wipeDeathLocationRequestSent;
+    private static boolean automaticCallRequestPending;
+    private static boolean observedPlayerDeath;
 
     private RuntimeGuidanceState() {
     }
@@ -31,9 +34,15 @@ public final class RuntimeGuidanceState {
     }
 
     public static void clientTick(Player player, Optional<GlobalPos> currentDeathLocation) {
+        boolean firstObservation = lastObservedPlayerEntityId == Integer.MIN_VALUE;
+        if (player.isDeadOrDying()) {
+            observedPlayerDeath = true;
+        }
+
         if (currentDeathLocation.isEmpty() && lastObservedDeathLocation.isPresent()) {
             activeDeathGuidanceTarget = Optional.empty();
             wipeDeathLocationRequestPending = false;
+            wipeDeathLocationRequestSent = false;
         }
 
         boolean playerEntityChanged = lastObservedPlayerEntityId != player.getId();
@@ -45,16 +54,31 @@ public final class RuntimeGuidanceState {
             if (!lastObservedDeathLocation.equals(currentDeathLocation)) {
                 activateDeathGuidance(deathLocation);
                 wipeDeathLocationRequestPending = false;
+                wipeDeathLocationRequestSent = false;
+                if (!firstObservation
+                        && !player.isDeadOrDying()
+                        && !observedPlayerDeath
+                        && mode != GuidanceMode.OFF) {
+                    automaticCallRequestPending = true;
+                }
             }
         });
+
+        if (observedPlayerDeath && !player.isDeadOrDying() && currentDeathLocation.isPresent()) {
+            activateDeathGuidance(currentDeathLocation.get());
+            if (mode != GuidanceMode.OFF) {
+                automaticCallRequestPending = true;
+            }
+            observedPlayerDeath = false;
+        }
 
         if (mode == GuidanceMode.ON_DEATH
                 && GraceboundSettingsView.wipeDeathLocationOnArrivalEnabled()
                 && activeDeathGuidanceTarget.isPresent()
-                && !wipeDeathLocationRequestPending) {
+                && !wipeDeathLocationRequestPending
+                && !wipeDeathLocationRequestSent) {
             GlobalPos target = activeDeathGuidanceTarget.get();
             if (target.dimension() == player.level().dimension() && hasArrivedAtDeathLocation(player, target)) {
-                activeDeathGuidanceTarget = Optional.empty();
                 wipeDeathLocationRequestPending = true;
             }
         }
@@ -84,6 +108,9 @@ public final class RuntimeGuidanceState {
         activeDeathGuidanceTarget = Optional.empty();
         lastObservedPlayerEntityId = Integer.MIN_VALUE;
         wipeDeathLocationRequestPending = false;
+        wipeDeathLocationRequestSent = false;
+        automaticCallRequestPending = false;
+        observedPlayerDeath = false;
     }
 
     public static boolean consumeWipeDeathLocationRequest() {
@@ -91,6 +118,15 @@ public final class RuntimeGuidanceState {
             return false;
         }
         wipeDeathLocationRequestPending = false;
+        wipeDeathLocationRequestSent = true;
+        return true;
+    }
+
+    public static boolean consumeAutomaticCallRequest() {
+        if (!automaticCallRequestPending) {
+            return false;
+        }
+        automaticCallRequestPending = false;
         return true;
     }
 
