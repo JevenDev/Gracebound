@@ -1,6 +1,6 @@
 <div align="center">
   
-<a href="https://modrinth.com/mod/gracebound/settings/versions?l=neoforge"><img src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/cozy/supported/neoforge_64h.png" alt="Available for NeoForge"></a><br>
+<a href="https://modrinth.com/mod/gracebound/versions?l=neoforge"><img src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/cozy/supported/neoforge_64h.png" alt="Available for NeoForge"></a><br>
 <a href="https://modrinth.com/mod/gracebound" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/compact-minimal/available/modrinth_46h.png" alt="Available on Modrinth"></a>
 <a href="https://www.curseforge.com/minecraft/mc-mods/Gracebound" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/compact-minimal/available/curseforge_46h.png" alt="Available on CurseForge"></a>
 <a href="https://github.com/JevenDev/Gracebound" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/intergrav/devins-badges/refs/heads/v3/assets/compact-minimal/available/github_46h.png" alt="Available on GitHub"></a>
@@ -86,6 +86,17 @@ Current functionality includes:
   - Calling it again restarts the effect
   - Grace is also called once automatically after death by default
 
+## Installation modes
+
+Gracebound supports both client-only use and an enhanced server installation. **NeoForge and ToucanLib are required alongside Gracebound wherever Gracebound itself is installed.**
+
+| Setup | What you get |
+| --- | --- |
+| **Client-only fallback** | Install Gracebound and ToucanLib on the client. You can join servers that do not have either mod and still use personal death, compass, lodestone, and remembered-portal guidance. Other players' Grace calls are not shown, server settings are unavailable, and Gracebound cannot clear the server-owned last-death location after arrival. |
+| **Client + server enhanced** | Install Gracebound and ToucanLib on the server and participating clients. The server can synchronize whether players see one another's Grace calls, the default guidance mode, death guidance without a recovery compass, and whether reaching a death location clears it. |
+
+Installing Gracebound on the server does not replace the client installation: each player who wants to see and call Grace still needs Gracebound and ToucanLib on their own client. Without server support, Gracebound intentionally falls back to private guidance with an **On Death** default, death guidance enabled, and death-location clearing disabled.
+
 ![configuration](https://cdn.modrinth.com/data/cached_images/a9bf17e3498b0933f2332ceeb812d0166a889f2e.png)
 
 ## Configuration
@@ -121,6 +132,13 @@ You can configure:
     - lodestone compasses
     - recovery compasses
     - regular compasses
+
+When Gracebound is installed on the server, server owners can configure enhanced behavior with these gamerules:
+
+- `graceboundShowOthersGuidance`
+- `graceboundDefaultGuidanceMode` (`0` = On Death, `1` = Always, `2` = Off)
+- `graceboundShowDeathGuidanceWithoutRecoveryCompass`
+- `graceboundWipeDeathLocationOnArrival`
 
 ![compatibility](https://cdn.modrinth.com/data/cached_images/1252c11050b7daf8b8621712b58dd1005e7ba982.png)
 
