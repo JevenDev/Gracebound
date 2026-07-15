@@ -24,6 +24,9 @@ import org.joml.Matrix4f;
 
 public final class GraceboundGuidanceVisuals {
     private static final double ABSOLUTE_MAX_STREAM_DISTANCE = 6.0D;
+    private static final double CLASSIC_MAX_STREAM_DISTANCE = 12.0D;
+    private static final double CLASSIC_FIRST_PERSON_DISTANCE = 8.0D;
+    private static final double CLASSIC_DEFAULT_VERTICAL_OFFSET = -0.92D;
     private static final double FULL_REACH_DISTANCE = 16.0D;
     private static final double FULL_REACH_BLEND_DISTANCE = 6.0D;
     private static final double THIRD_PERSON_CHEST_HEIGHT_RATIO = 0.66D;
@@ -38,6 +41,21 @@ public final class GraceboundGuidanceVisuals {
             RenderType.CompositeState.builder()
                 .setShaderState(RenderType.RENDERTYPE_LIGHTNING_SHADER)
                     .setTransparencyState(RenderType.TRANSLUCENT_TRANSPARENCY)
+                    .setCullState(RenderType.NO_CULL)
+                    .setDepthTestState(RenderType.LEQUAL_DEPTH_TEST)
+                    .setWriteMaskState(RenderType.COLOR_WRITE)
+                    .createCompositeState(false)
+    );
+    private static final RenderType GRACE_GLOW_RENDER_TYPE = RenderType.create(
+            "gracebound_guidance_glow",
+            DefaultVertexFormat.POSITION_COLOR,
+            VertexFormat.Mode.QUADS,
+            16384,
+            false,
+            true,
+            RenderType.CompositeState.builder()
+                    .setShaderState(RenderType.RENDERTYPE_LIGHTNING_SHADER)
+                    .setTransparencyState(RenderType.LIGHTNING_TRANSPARENCY)
                     .setCullState(RenderType.NO_CULL)
                     .setDepthTestState(RenderType.LEQUAL_DEPTH_TEST)
                     .setWriteMaskState(RenderType.COLOR_WRITE)
@@ -180,7 +198,14 @@ public final class GraceboundGuidanceVisuals {
 
         Vec3 forward = direction.normalize();
         double rawDistance = Math.sqrt(direction.lengthSqr());
-        double maxDistance = Math.min(GraceboundConfig.maxBeamDistance, ABSOLUTE_MAX_STREAM_DISTANCE);
+        Minecraft minecraft = Minecraft.getInstance();
+        boolean cameraFirstPerson = minecraft.getCameraEntity() == player && minecraft.options.getCameraType().isFirstPerson();
+        boolean firstPerson = cameraFirstPerson && !GraceboundConfig.useThirdPersonTrailInFirstPerson;
+        TrailStyle trailStyle = selectedTrailStyle(player);
+        double absoluteMaxDistance = trailStyle == TrailStyle.CLASSIC
+                ? CLASSIC_MAX_STREAM_DISTANCE
+                : ABSOLUTE_MAX_STREAM_DISTANCE;
+        double maxDistance = Math.min(GraceboundConfig.maxBeamDistance, absoluteMaxDistance);
         double distance;
         if (rawDistance <= FULL_REACH_DISTANCE) {
             distance = rawDistance;
@@ -195,12 +220,11 @@ public final class GraceboundGuidanceVisuals {
         if (rawDistance > FULL_REACH_DISTANCE) {
             arcDistanceFactor = 1.0D + Mth.clamp((rawDistance - FULL_REACH_DISTANCE) / 20.0D, 0.0D, 1.4D);
         }
-        Minecraft minecraft = Minecraft.getInstance();
-        boolean cameraFirstPerson = minecraft.getCameraEntity() == player && minecraft.options.getCameraType().isFirstPerson();
-        boolean firstPerson = cameraFirstPerson && !GraceboundConfig.useThirdPersonTrailInFirstPerson;
         float intensity = state.visibility;
-        double startDistance = 0.0D;
-        double streamLength = firstPerson
+        double startDistance = GraceboundConfig.beamStartDistance;
+        double streamLength = trailStyle == TrailStyle.CLASSIC
+                ? Math.max(0.6D, Math.min(distance, firstPerson ? CLASSIC_FIRST_PERSON_DISTANCE : CLASSIC_MAX_STREAM_DISTANCE))
+                : firstPerson
                 ? Math.max(0.35D, Math.min(distance, 1.8D))
                 : Math.max(0.1D, distance);
         Vec3 origin = eye.add(0.0D, GraceboundConfig.beamVerticalOffset, 0.0D);
@@ -212,7 +236,19 @@ public final class GraceboundGuidanceVisuals {
             right = right.normalize();
         }
         Vec3 lift = right.cross(forward).normalize();
-        if (firstPerson) {
+        if (trailStyle == TrailStyle.CLASSIC) {
+            Vec3 bodyPos = player.getPosition(partialTick);
+            Vec3 groundForward = new Vec3(forward.x, 0.0D, forward.z);
+            if (groundForward.lengthSqr() < 0.0001D) {
+                groundForward = new Vec3(0.0D, 0.0D, 1.0D);
+            } else {
+                groundForward = groundForward.normalize();
+            }
+            double verticalTuning = GraceboundConfig.beamVerticalOffset - CLASSIC_DEFAULT_VERTICAL_OFFSET;
+            origin = new Vec3(bodyPos.x, bodyPos.y + 0.055D + verticalTuning, bodyPos.z)
+                    .add(groundForward.scale(0.42D + GraceboundConfig.beamOriginOffset))
+                    .add(right.scale(firstPerson ? -0.12D : 0.0D));
+        } else if (firstPerson) {
             origin = origin
                     .add(0.0D, -0.25D, 0.0D);
         } else {
@@ -241,7 +277,6 @@ public final class GraceboundGuidanceVisuals {
         Vec3 turnLateral = forwardDelta.subtract(forward.scale(forwardDelta.dot(forward))).scale(streamLength * 0.35D);
         Vec3 bendVector = lagLateral.add(turnLateral);
 
-        TrailStyle trailStyle = selectedTrailStyle(player);
         int strandCount = trailStyle == TrailStyle.ENCHANTED
                 ? (firstPerson ? 4 : Mth.clamp((int)Math.round(6.0D + GraceboundConfig.beamDensity * 5.0D), 6, 12))
                 : trailStyle == TrailStyle.AURORA
@@ -261,6 +296,28 @@ public final class GraceboundGuidanceVisuals {
         poseStack.pushPose();
         poseStack.translate(-camera.x, -camera.y, -camera.z);
         Matrix4f matrix = poseStack.last().pose();
+
+        if (trailStyle == TrailStyle.CLASSIC) {
+            VertexConsumer glowConsumer = minecraft.renderBuffers().bufferSource().getBuffer(GRACE_GLOW_RENDER_TYPE);
+            renderClassicGrace(
+                    glowConsumer,
+                    matrix,
+                    start,
+                    forward,
+                    right,
+                    lift,
+                    bendVector,
+                    bendStrength,
+                    streamLength,
+                    time,
+                    intensity,
+                    firstPerson,
+                    camera
+            );
+            minecraft.renderBuffers().bufferSource().endBatch(GRACE_GLOW_RENDER_TYPE);
+            poseStack.popPose();
+            return;
+        }
 
         VertexConsumer consumer = minecraft.renderBuffers().bufferSource().getBuffer(GRACE_RENDER_TYPE);
         if (trailStyle == TrailStyle.SIGIL) {
@@ -409,6 +466,289 @@ public final class GraceboundGuidanceVisuals {
 
         minecraft.renderBuffers().bufferSource().endBatch(GRACE_RENDER_TYPE);
         poseStack.popPose();
+    }
+
+    private static void renderClassicGrace(
+            VertexConsumer consumer,
+            Matrix4f matrix,
+            Vec3 start,
+            Vec3 forward,
+            Vec3 right,
+            Vec3 lift,
+            Vec3 bendVector,
+            double bendStrength,
+            double streamLength,
+            double time,
+            float intensity,
+            boolean firstPerson,
+            Vec3 camera) {
+        int segments = Math.max(56, (int)Math.ceil(streamLength * 9.0D));
+
+        renderClassicOrigin(consumer, matrix, start, forward, right, time, intensity, firstPerson, camera);
+
+        for (int strand = 0; strand < 3; strand++) {
+            float strandStrength = switch (strand) {
+                case 0 -> 1.0F;
+                case 1 -> 0.52F;
+                default -> 0.3F;
+            };
+            float strandWidth = switch (strand) {
+                case 0 -> 1.0F;
+                case 1 -> 0.8F;
+                default -> 0.64F;
+            };
+
+            for (int segment = 0; segment < segments; segment++) {
+                float progress0 = (float)segment / segments;
+                float progress1 = (float)(segment + 1) / segments;
+                Vec3 center0 = classicGracePoint(
+                        start, forward, right, lift, bendVector, bendStrength, streamLength, time, progress0, strand, firstPerson
+                );
+                Vec3 center1 = classicGracePoint(
+                        start, forward, right, lift, bendVector, bendStrength, streamLength, time, progress1, strand, firstPerson
+                );
+                Vec3 segmentDirection = center1.subtract(center0);
+                segmentDirection = segmentDirection.lengthSqr() > 0.0001D ? segmentDirection.normalize() : forward;
+                Vec3 side0 = ribbonSide(segmentDirection, right, center0, camera);
+                Vec3 side1 = ribbonSide(segmentDirection, right, center1, camera);
+
+                float fade0 = classicGraceFade(progress0) * intensity;
+                float fade1 = classicGraceFade(progress1) * intensity;
+                float widthShape0 = classicGraceWidth(progress0) * strandWidth;
+                float widthShape1 = classicGraceWidth(progress1) * strandWidth;
+                float shimmer0 = 0.88F + 0.12F * (float)(smoothNoise(progress0 * 18.0D - time * 0.012D, strand * 31.0D + 9.0D) * 0.5D + 0.5D);
+                float shimmer1 = 0.88F + 0.12F * (float)(smoothNoise(progress1 * 18.0D - time * 0.012D, strand * 31.0D + 9.0D) * 0.5D + 0.5D);
+
+                // A faint additive halo supplies apparent bloom without requiring a post-process pass.
+                addRibbonQuadTint(
+                        consumer, matrix, center0, center1, side0, side1,
+                        0.072F * widthShape0, 0.072F * widthShape1,
+                        255, 142, 24,
+                        fade0 * strandStrength * 0.055F,
+                        fade1 * strandStrength * 0.055F
+                );
+                // The warm body carries the recognizable old-gold color.
+                addRibbonQuadTint(
+                        consumer, matrix, center0, center1, side0, side1,
+                        0.024F * widthShape0, 0.024F * widthShape1,
+                        255, 190, 62,
+                        fade0 * strandStrength * 0.28F * shimmer0,
+                        fade1 * strandStrength * 0.28F * shimmer1
+                );
+                // The hairline ivory core is intentionally much brighter than the surrounding body.
+                addRibbonQuadTint(
+                        consumer, matrix, center0, center1, side0, side1,
+                        0.0062F * widthShape0, 0.0062F * widthShape1,
+                        255, 249, 218,
+                        fade0 * strandStrength * 0.96F * shimmer0,
+                        fade1 * strandStrength * 0.96F * shimmer1
+                );
+            }
+        }
+
+        renderClassicKnots(
+                consumer, matrix, start, forward, right, lift, bendVector, bendStrength,
+                streamLength, time, intensity, firstPerson, camera
+        );
+    }
+
+    private static Vec3 classicGracePoint(
+            Vec3 start,
+            Vec3 forward,
+            Vec3 right,
+            Vec3 lift,
+            Vec3 bendVector,
+            double bendStrength,
+            double streamLength,
+            double time,
+            float progress,
+            int strand,
+            boolean firstPerson) {
+        double t = progress;
+        double eased = t * t * (3.0D - 2.0D * t);
+        double middle = Math.sin(Math.PI * t);
+        double convergence = Math.pow(Math.max(0.0D, middle), 0.72D);
+        double arcScale = firstPerson ? 0.88D : 1.0D;
+        double endRise = (0.72D + Math.min(0.7D, streamLength * 0.07D)) * arcScale;
+        double crownRise = (0.16D + Math.min(0.32D, streamLength * 0.022D)) * middle * arcScale;
+        Vec3 base = start
+                .add(forward.scale(streamLength * t))
+                .add(UP.scale(endRise * eased + crownRise))
+                .add(bendVector.scale(middle * (0.16D + bendStrength * 0.48D) * arcScale));
+
+        double seed = switch (strand) {
+            case 0 -> 11.0D;
+            case 1 -> 47.0D;
+            default -> 89.0D;
+        };
+        double separation = switch (strand) {
+            case 0 -> 0.22D;
+            case 1 -> 1.0D;
+            default -> 0.72D;
+        };
+        double coarseLateral = smoothNoise(t * 5.1D + time * 0.0045D, seed);
+        double kinkLateral = smoothNoise(t * 14.0D - time * 0.008D, seed + 17.0D);
+        double coarseVertical = smoothNoise(t * 5.8D - time * 0.0035D, seed + 41.0D);
+        double kinkVertical = smoothNoise(t * 16.0D + time * 0.006D, seed + 73.0D);
+        double lateralOffset = convergence * separation * (coarseLateral * 0.092D + kinkLateral * 0.028D);
+        double verticalOffset = convergence * separation * (coarseVertical * 0.052D + kinkVertical * 0.018D);
+
+        return base
+                .add(right.scale(lateralOffset))
+                .add(lift.scale(verticalOffset));
+    }
+
+    private static float classicGraceFade(float progress) {
+        double head = smoothStep(0.0D, 0.075D, progress);
+        double tail = 1.0D - smoothStep(0.83D, 1.0D, progress);
+        return (float)(head * tail);
+    }
+
+    private static float classicGraceWidth(float progress) {
+        double shifted = Math.sin(Math.PI * Math.pow(progress, 0.86D));
+        return (float)(0.58D + Math.max(0.0D, shifted) * 0.62D);
+    }
+
+    private static void renderClassicKnots(
+            VertexConsumer consumer,
+            Matrix4f matrix,
+            Vec3 start,
+            Vec3 forward,
+            Vec3 right,
+            Vec3 lift,
+            Vec3 bendVector,
+            double bendStrength,
+            double streamLength,
+            double time,
+            float intensity,
+            boolean firstPerson,
+            Vec3 camera) {
+        for (int knot = 0; knot < 4; knot++) {
+            double speed = 0.0062D + knot * 0.0007D;
+            float progress = (float)(0.06D + Mth.frac(time * speed + knot * 0.247D) * 0.86D);
+            Vec3 center = classicGracePoint(
+                    start, forward, right, lift, bendVector, bendStrength, streamLength, time, progress, 0, firstPerson
+            );
+            float before = Math.max(0.0F, progress - 0.006F);
+            float after = Math.min(1.0F, progress + 0.006F);
+            Vec3 tangent = classicGracePoint(
+                    start, forward, right, lift, bendVector, bendStrength, streamLength, time, after, 0, firstPerson
+            ).subtract(classicGracePoint(
+                    start, forward, right, lift, bendVector, bendStrength, streamLength, time, before, 0, firstPerson
+            ));
+            tangent = tangent.lengthSqr() > 0.0001D ? tangent.normalize() : forward;
+            Vec3 side = ribbonSide(tangent, right, center, camera);
+            Vec3 localUp = side.cross(tangent);
+            localUp = localUp.lengthSqr() > 0.0001D ? localUp.normalize() : lift;
+            float breathing = 0.82F + 0.18F * (float)(Math.sin(time * 0.11D + knot * 2.31D) * 0.5D + 0.5D);
+            float alpha = classicGraceFade(progress) * intensity * breathing;
+            float scale = firstPerson ? 0.82F : 1.0F;
+
+            addClassicKnotLayer(consumer, matrix, center, tangent, side, localUp, 0.095F * scale, 255, 138, 20, alpha * 0.07F);
+            addClassicKnotLayer(consumer, matrix, center, tangent, side, localUp, 0.036F * scale, 255, 196, 72, alpha * 0.34F);
+            addClassicKnotLayer(consumer, matrix, center, tangent, side, localUp, 0.012F * scale, 255, 252, 229, alpha);
+
+            // A tiny detached ember makes each moving concentration feel energetic instead of painted on.
+            double peel = 0.045D + knot * 0.008D;
+            Vec3 spark = center
+                    .add(side.scale(Math.sin(time * 0.045D + knot * 1.9D) * peel))
+                    .add(localUp.scale(0.025D + Math.cos(time * 0.037D + knot) * peel * 0.45D));
+            addClassicKnotLayer(
+                    consumer, matrix, spark, tangent, side, localUp,
+                    0.0065F * scale, 255, 232, 154, alpha * 0.5F
+            );
+        }
+    }
+
+    private static void addClassicKnotLayer(
+            VertexConsumer consumer,
+            Matrix4f matrix,
+            Vec3 center,
+            Vec3 tangent,
+            Vec3 side,
+            Vec3 localUp,
+            float radius,
+            int red,
+            int green,
+            int blue,
+            float alpha) {
+        addRibbonQuadTint(
+                consumer, matrix,
+                center.subtract(tangent.scale(radius * 1.8F)),
+                center.add(tangent.scale(radius * 1.8F)),
+                side, side,
+                radius * 0.52F, radius * 0.52F,
+                red, green, blue, alpha, alpha
+        );
+        addRibbonQuadTint(
+                consumer, matrix,
+                center.subtract(localUp.scale(radius)),
+                center.add(localUp.scale(radius)),
+                side, side,
+                radius * 0.72F, radius * 0.72F,
+                red, green, blue, alpha * 0.82F, alpha * 0.82F
+        );
+    }
+
+    private static void renderClassicOrigin(
+            VertexConsumer consumer,
+            Matrix4f matrix,
+            Vec3 start,
+            Vec3 forward,
+            Vec3 fallbackRight,
+            double time,
+            float intensity,
+            boolean firstPerson,
+            Vec3 camera) {
+        Vec3 groundForward = new Vec3(forward.x, 0.0D, forward.z);
+        if (groundForward.lengthSqr() < 0.0001D) {
+            groundForward = new Vec3(0.0D, 0.0D, 1.0D);
+        } else {
+            groundForward = groundForward.normalize();
+        }
+        Vec3 groundRight = new Vec3(-groundForward.z, 0.0D, groundForward.x);
+        Vec3 originCenter = start.add(0.0D, 0.012D, 0.0D);
+
+        for (int fragment = 0; fragment < 4; fragment++) {
+            double angle = fragment * 2.17D + 0.4D;
+            double fragmentRadius = 0.045D + fragment * 0.018D;
+            Vec3 base = originCenter
+                    .add(groundRight.scale(Math.cos(angle) * fragmentRadius))
+                    .add(groundForward.scale(Math.sin(angle) * fragmentRadius));
+            double height = (firstPerson ? 0.08D : 0.11D) + fragment * 0.026D;
+            Vec3 top = base.add(UP.scale(height));
+            Vec3 center = base.lerp(top, 0.5D);
+            Vec3 side = ribbonSide(UP, fallbackRight, center, camera);
+            float flicker = 0.7F + 0.3F * (float)(Math.sin(time * 0.09D + fragment * 1.83D) * 0.5D + 0.5D);
+            addRibbonQuadTint(
+                    consumer, matrix, base, top, side, side,
+                    0.018F, 0.003F,
+                    255, 164, 42,
+                    intensity * flicker * 0.12F, 0.0F
+            );
+            addRibbonQuadTint(
+                    consumer, matrix, base, top, side, side,
+                    0.0045F, 0.001F,
+                    255, 244, 196,
+                    intensity * flicker * 0.72F, 0.0F
+            );
+        }
+    }
+
+    private static double smoothNoise(double coordinate, double seed) {
+        double cell = Math.floor(coordinate);
+        double local = coordinate - cell;
+        double blend = local * local * (3.0D - 2.0D * local);
+        return Mth.lerp(blend, signedNoise(cell, seed), signedNoise(cell + 1.0D, seed));
+    }
+
+    private static double signedNoise(double cell, double seed) {
+        return pseudoRandom(cell * 12.9898D + seed * 78.233D) * 2.0D - 1.0D;
+    }
+
+    private static double smoothStep(double edge0, double edge1, double value) {
+        double t = Mth.clamp((value - edge0) / (edge1 - edge0), 0.0D, 1.0D);
+        return t * t * (3.0D - 2.0D * t);
     }
 
     private static void renderEnchantmentParticles(

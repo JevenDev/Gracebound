@@ -26,20 +26,20 @@ public final class GraceboundConfig {
             .defineInRange("beamDensity", 0.62D, 0.1D, 4.0D);
 
     private static final ModConfigSpec.DoubleValue BEAM_ORIGIN_OFFSET = BUILDER
-            .comment("Forward offset from your eyes where the stream is anchored.")
+            .comment("Forward offset from the player where the stream is anchored.")
             .defineInRange("beamOriginOffset", 0.0D, 0.0D, 2.0D);
 
     private static final ModConfigSpec.DoubleValue BEAM_START_DISTANCE = BUILDER
-            .comment("Extra distance from the anchor before particles begin rendering.")
+            .comment("Extra distance from the anchor before the guidance begins rendering.")
             .defineInRange("beamStartDistance", 0.0D, 0.0D, 3.0D);
 
     private static final ModConfigSpec.DoubleValue BEAM_VERTICAL_OFFSET = BUILDER
-            .comment("Vertical offset from eye level where the stream originates. Negative values lower it toward torso height.")
+            .comment("Vertical origin tuning. Classic is ground-relative; other styles remain eye-relative.")
             .defineInRange("beamVerticalOffset", -0.92D, -2.0D, 1.0D);
 
     private static final ModConfigSpec.DoubleValue MAX_BEAM_DISTANCE = BUILDER
             .comment("Maximum visual length of the guidance stream in blocks.")
-            .defineInRange("maxBeamDistance", 6.0D, 4.0D, 96.0D);
+            .defineInRange("maxBeamDistance", 10.0D, 4.0D, 96.0D);
 
     private static final ModConfigSpec.EnumValue<TrailStyle> TRAIL_STYLE = BUILDER
             .comment("Visual style used for the guidance trail.")
@@ -74,7 +74,7 @@ public final class GraceboundConfig {
     public static double beamOriginOffset = 0.0D;
     public static double beamStartDistance = 0.0D;
     public static double beamVerticalOffset = -0.92D;
-    public static double maxBeamDistance = 6.0D;
+    public static double maxBeamDistance = 10.0D;
     public static TrailStyle trailStyle = TrailStyle.CLASSIC;
     public static boolean useThirdPersonTrailInFirstPerson = false;
     public static boolean showMessages = true;
