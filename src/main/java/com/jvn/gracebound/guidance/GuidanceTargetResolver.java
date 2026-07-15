@@ -31,7 +31,7 @@ public final class GuidanceTargetResolver {
             return TargetResolution.none();
         }
 
-        TargetResolution heldTarget = resolveHeldCompasses(player);
+        TargetResolution heldTarget = resolveHeldCompasses(player, includeDeathFallback);
         if (heldTarget.target().isPresent() || heldTarget.crossDimensionTarget().isPresent()) {
             return heldTarget;
         }
@@ -42,22 +42,20 @@ public final class GuidanceTargetResolver {
         }
 
         return RuntimeGuidanceState.defaultDeathGuidanceTarget()
-                .map(pos -> inSameDimension(player, pos)
-                        ? TargetResolution.found(new GuidanceTarget(pos, GuidanceTarget.Source.DEATH_GUIDANCE))
-                        : TargetResolution.crossDimension(pos, GuidanceTarget.Source.DEATH_GUIDANCE))
+                .map(pos -> resolveGlobalPosition(player, pos, GuidanceTarget.Source.DEATH_GUIDANCE))
                 .orElseGet(TargetResolution::none);
     }
 
-    private static TargetResolution resolveHeldCompasses(Player player) {
+    private static TargetResolution resolveHeldCompasses(Player player, boolean allowPortalRoutes) {
         if (GraceboundConfig.showLodestoneGuidance) {
-            TargetResolution lodestone = resolveHands(player, GuidanceTarget.Source.LODESTONE_COMPASS);
+            TargetResolution lodestone = resolveHands(player, GuidanceTarget.Source.LODESTONE_COMPASS, allowPortalRoutes);
             if (lodestone.target().isPresent() || lodestone.crossDimensionTarget().isPresent()) {
                 return lodestone;
             }
         }
 
         if (GraceboundConfig.showRecoveryCompassGuidance) {
-            TargetResolution recovery = resolveHands(player, GuidanceTarget.Source.RECOVERY_COMPASS);
+            TargetResolution recovery = resolveHands(player, GuidanceTarget.Source.RECOVERY_COMPASS, allowPortalRoutes);
             if (recovery.target().isPresent() || recovery.crossDimensionTarget().isPresent()) {
                 return recovery;
             }
@@ -67,43 +65,45 @@ public final class GuidanceTargetResolver {
             return TargetResolution.none();
         }
 
-        return resolveHands(player, GuidanceTarget.Source.REGULAR_COMPASS);
+        return resolveHands(player, GuidanceTarget.Source.REGULAR_COMPASS, allowPortalRoutes);
     }
 
-    private static TargetResolution resolveHands(Player player, GuidanceTarget.Source source) {
-        TargetResolution mainHand = resolveCompassStack(player, player.getItemInHand(InteractionHand.MAIN_HAND), source);
+    private static TargetResolution resolveHands(Player player, GuidanceTarget.Source source, boolean allowPortalRoutes) {
+        TargetResolution mainHand = resolveCompassStack(player, player.getItemInHand(InteractionHand.MAIN_HAND), source, allowPortalRoutes);
         return mainHand.target().isPresent() || mainHand.crossDimensionTarget().isPresent()
                 ? mainHand
-                : resolveCompassStack(player, player.getItemInHand(InteractionHand.OFF_HAND), source);
+                : resolveCompassStack(player, player.getItemInHand(InteractionHand.OFF_HAND), source, allowPortalRoutes);
     }
 
-    private static TargetResolution resolveCompassStack(Player player, ItemStack stack, GuidanceTarget.Source source) {
+    private static TargetResolution resolveCompassStack(
+            Player player,
+            ItemStack stack,
+            GuidanceTarget.Source source,
+            boolean allowPortalRoutes) {
         if (source == GuidanceTarget.Source.LODESTONE_COMPASS) {
-            return resolveLodestoneCompass(player, stack);
+            return resolveLodestoneCompass(player, stack, allowPortalRoutes);
         }
 
         if (source == GuidanceTarget.Source.RECOVERY_COMPASS && stack.is(Items.RECOVERY_COMPASS)) {
             return player.getLastDeathLocation()
-                    .map(pos -> inSameDimension(player, pos)
-                            ? TargetResolution.found(new GuidanceTarget(pos, GuidanceTarget.Source.RECOVERY_COMPASS))
-                            : TargetResolution.crossDimension(pos, GuidanceTarget.Source.RECOVERY_COMPASS))
+                    .map(pos -> resolveGlobalPosition(player, pos, GuidanceTarget.Source.RECOVERY_COMPASS, allowPortalRoutes))
                     .orElseGet(TargetResolution::none);
         }
 
         if (source == GuidanceTarget.Source.REGULAR_COMPASS && stack.is(Items.COMPASS) && !stack.has(DataComponents.LODESTONE_TRACKER)) {
             GlobalPos spawn = CompassItem.getSpawnPosition(player.level());
             if (spawn != null) {
-                return inSameDimension(player, spawn)
-                        ? TargetResolution.found(new GuidanceTarget(spawn, GuidanceTarget.Source.REGULAR_COMPASS))
-                        : TargetResolution.crossDimension(spawn, GuidanceTarget.Source.REGULAR_COMPASS);
+                return resolveGlobalPosition(player, spawn, GuidanceTarget.Source.REGULAR_COMPASS, allowPortalRoutes);
             }
 
             // Vanilla regular compasses only have a real spawn target in natural dimensions (Overworld).
             // In Nether/End they still represent an "across-dimension" limitation to world spawn.
             if (player.level().dimension() != Level.OVERWORLD) {
-                return TargetResolution.crossDimension(
+                return resolveGlobalPosition(
+                        player,
                         GlobalPos.of(Level.OVERWORLD, BlockPos.ZERO),
-                        GuidanceTarget.Source.REGULAR_COMPASS
+                        GuidanceTarget.Source.REGULAR_COMPASS,
+                        allowPortalRoutes
                 );
             }
         }
@@ -111,21 +111,44 @@ public final class GuidanceTargetResolver {
         return TargetResolution.none();
     }
 
-    private static TargetResolution resolveLodestoneCompass(Player player, ItemStack stack) {
+    private static TargetResolution resolveLodestoneCompass(Player player, ItemStack stack, boolean allowPortalRoutes) {
         if (!stack.is(Items.COMPASS)) {
             return TargetResolution.none();
         }
 
         LodestoneTracker tracker = stack.get(DataComponents.LODESTONE_TRACKER);
         Optional<GlobalPos> target = tracker == null ? Optional.empty() : tracker.target();
-        return target.map(pos -> inSameDimension(player, pos)
-                        ? TargetResolution.found(new GuidanceTarget(pos, GuidanceTarget.Source.LODESTONE_COMPASS))
-                        : TargetResolution.crossDimension(pos, GuidanceTarget.Source.LODESTONE_COMPASS))
+        return target.map(pos -> resolveGlobalPosition(player, pos, GuidanceTarget.Source.LODESTONE_COMPASS, allowPortalRoutes))
                 .orElseGet(TargetResolution::none);
+    }
+
+    private static TargetResolution resolveGlobalPosition(
+            Player player,
+            GlobalPos target,
+            GuidanceTarget.Source source) {
+        return resolveGlobalPosition(player, target, source, true);
+    }
+
+    private static TargetResolution resolveGlobalPosition(
+            Player player,
+            GlobalPos target,
+            GuidanceTarget.Source source,
+            boolean allowPortalRoutes) {
+        if (inSameDimension(player, target)) {
+            return TargetResolution.found(new GuidanceTarget(target, source));
+        }
+
+        if (!allowPortalRoutes) {
+            return TargetResolution.crossDimension(target, source);
+        }
+
+        return PortalMemory.findFirstPortalToward(player.level().dimension(), target.dimension())
+                .map(portal -> TargetResolution.found(new GuidanceTarget(portal, GuidanceTarget.Source.PORTAL_ROUTE)))
+                .orElseGet(() -> TargetResolution.crossDimension(target, source));
     }
 
     private static boolean inSameDimension(Player player, GlobalPos target) {
         Level level = player.level();
-        return target.dimension() == level.dimension();
+        return target.dimension().equals(level.dimension());
     }
 }
